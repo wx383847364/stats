@@ -43,6 +43,7 @@ public struct StutterEvent: Codable {
 }
 
 public struct ProbeState: Codable {
+    public init() {}
     public var timestamp: TimeInterval = 0
     public var code: String = ""
     public var dnsMs: Double = -1
@@ -72,10 +73,10 @@ public struct DSStatus: Codable {
 }
 
 public class DirectStatus: Module {
-    private let popupView: Popup
+    public let popupView: Popup
     private let settingsView: Settings
     private var reader: DSReader?
-    private let chartHistory = LineChartData(capacity: 180)
+    public let chartHistory = LineChartData(capacity: 180)
 
     public init() {
         self.popupView = Popup(.directstatus, history: self.chartHistory)

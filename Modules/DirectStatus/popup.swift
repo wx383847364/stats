@@ -10,7 +10,7 @@
 import Cocoa
 import Kit
 
-internal class Popup: PopupWrapper {
+public class Popup: PopupWrapper {
     private let cache = PopupCache<DSStatus>()
     private let history: LineChartData
 
@@ -267,10 +267,12 @@ internal class Popup: PopupWrapper {
 
         let stack = NSStackView()
         stack.orientation = .vertical
+        stack.alignment = .leading
         stack.distribution = .fill
         stack.spacing = 0
         self.eventsStack = stack
         view.addArrangedSubview(stack)
+        stack.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
 
         return view
     }
@@ -376,31 +378,48 @@ internal class Popup: PopupWrapper {
                 $0.removeFromSuperview()
             }
             if status.stutterEvents.isEmpty {
-                let empty = popupRow(stack, title: "最近记录:", value: "暂无捕获").1
-                empty.textColor = .secondaryLabelColor
+                self.appendEventRow(stack, title: "历史记录:", value: "暂未捕获到卡顿", dim: true)
             } else {
                 let formatter = DateFormatter()
                 formatter.dateFormat = "HH:mm:ss"
-                let totalText = popupRow(stack, title: "累计记录:", value: "\(status.stutterEvents.count) 次（显示最近 5 次）").1
-                totalText.textColor = .secondaryLabelColor
-
                 for event in status.stutterEvents.prefix(5) {
-                    let main = popupRow(stack, title: formatter.string(from: event.timestamp), value: event.shortCulprit)
+                    self.appendEventRow(stack, title: formatter.string(from: event.timestamp), value: event.shortCulprit, dim: false, tip: event.reason)
+
                     let sub = LabelField(event.detailLine)
                     sub.font = NSFont.systemFont(ofSize: 10)
                     sub.textColor = .secondaryLabelColor
-                    let subRow = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: 16))
-                    sub.frame = NSRect(x: 0, y: 0, width: self.frame.width, height: 16)
-                    subRow.addSubview(sub)
-                    subRow.heightAnchor.constraint(equalToConstant: 16).isActive = true
+                    let subRow = NSStackView()
+                    subRow.orientation = .horizontal
+                    subRow.addArrangedSubview(sub)
+                    subRow.heightAnchor.constraint(equalToConstant: 17).isActive = true
                     stack.addArrangedSubview(subRow)
-                    main.2.toolTip = event.reason
+                    subRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                    subRow.setContentCompressionResistancePriority(.required, for: .vertical)
                 }
             }
         }
 
         self.chartRefresh()
         self.resizeToFitContent()
+    }
+
+    private func appendEventRow(_ stack: NSStackView, title: String, value: String, dim: Bool, tip: String? = nil) {
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        let l = LabelField(title)
+        let v = ValueField(value)
+        if dim { v.textColor = .secondaryLabelColor }
+        v.setContentHuggingPriority(.required, for: .horizontal)
+        row.addArrangedSubview(l)
+        row.addArrangedSubview(NSView())
+        row.addArrangedSubview(v)
+        row.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        row.toolTip = tip
+        stack.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        row.setContentCompressionResistancePriority(.required, for: .vertical)
     }
 
     private func probeStateText(_ status: DSStatus) -> String {
@@ -469,7 +488,10 @@ extension StutterEvent {
     }
 
     var detailLine: String {
-        let top = self.topProcesses.prefix(3).map { String(format: "%@ %.0f%%", $0.name, $0.cpu) }.joined(separator: " · ")
-        return String(format: "持续约 %.0f 秒 · %@ · Swap %d MB", max(3, self.duration), top, self.swapUsedMB)
+        let others = self.topProcesses.dropFirst().prefix(2).map { String(format: "%@ %.0f%%", $0.name, $0.cpu) }.joined(separator: " · ")
+        if others.isEmpty {
+            return String(format: "持续约 %.0f 秒 · Swap %d MB", max(3, self.duration), self.swapUsedMB)
+        }
+        return String(format: "持续约 %.0f 秒 · %@ · Swap %d MB", max(3, self.duration), others, self.swapUsedMB)
     }
 }
