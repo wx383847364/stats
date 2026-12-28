@@ -21,8 +21,9 @@ import GPU
 import Bluetooth
 import Clock
 import Remote
+import DirectStatus
 
-let updater = Updater(github: "exelban/stats", url: "https://api.mac-stats.com/release/latest")
+let updater = Updater(github: "wx383847364/stats", url: "https://api.github.com/repos/wx383847364/stats/releases/latest")
 var modules: [Module] = [
     CPU(),
     GPU(),
@@ -33,6 +34,7 @@ var modules: [Module] = [
     Battery(),
     Bluetooth(),
     Clock(),
+    DirectStatus(),
     Remote()
 ]
 
