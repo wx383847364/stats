@@ -13,6 +13,7 @@ internal class Settings: NSStackView, Settings_v {
     private let monitorState: Bool
     private let thresholdPopup = NSPopUpButton()
     private let httpsResultField = NSTextField(labelWithString: "")
+    private let legacyResultField = NSTextField(labelWithString: "")
 
     public init(_ module: ModuleType) {
         self.title = module.stringValue
@@ -66,6 +67,37 @@ internal class Settings: NSStackView, Settings_v {
         self.httpsResultField.textColor = .secondaryLabelColor
         self.addArrangedSubview(toolsSection)
 
+        // 3. DirectStatus 路由引擎与菜单栏集成
+        let engineSection = PreferencesSection(
+            title: "DirectStatus 集成",
+            subtitle: "菜单栏显示原盾牌状态（🛡✅ / 🛡⚠️ / 🛡◷）与国外延迟；弹窗内完整展示 status.sh 的应用延迟、DNS 梯队、直连路由与日志。"
+        )
+        let showLatencySwitch = self.switchView(
+            action: #selector(self.toggleMenuBarLatency),
+            state: Store.shared.bool(key: "directstatus_menubarShowLatency", defaultValue: true)
+        )
+        engineSection.addArrangedSubview(PreferencesRow(
+            "菜单栏同时显示国外延迟",
+            "例如「🛡✅ 342ms」；关闭后只显示盾牌状态",
+            component: showLatencySwitch
+        ))
+
+        let scriptPath = DSStatusParser.scriptURL()?.path ?? "未找到 status.sh"
+        let refreshScriptBtn = NSButton(title: "立即重读", target: self, action: #selector(self.reloadScriptClicked))
+        refreshScriptBtn.bezelStyle = .rounded
+        refreshScriptBtn.controlSize = .regular
+        engineSection.addArrangedSubview(PreferencesRow("状态脚本 status.sh", scriptPath, component: refreshScriptBtn))
+
+        let legacyBtn = NSButton(title: "退出旧版并打开登录项", target: self, action: #selector(self.retireLegacyClicked))
+        legacyBtn.bezelStyle = .rounded
+        legacyBtn.controlSize = .regular
+        self.legacyResultField.stringValue = "退出 ~/Applications/DirectStatus.app 后，在系统设置的登录项里把 DirectStatus 开关关掉即可彻底停用旧版自启"
+        self.legacyResultField.font = .systemFont(ofSize: 11)
+        self.legacyResultField.textColor = .secondaryLabelColor
+        self.legacyResultField.maximumNumberOfLines = 2
+        engineSection.addArrangedSubview(PreferencesRow("旧版 DirectStatus.app", "避免菜单栏出现两个盾牌", component: legacyBtn))
+        engineSection.addArrangedSubview(self.legacyResultField)
+        self.addArrangedSubview(engineSection)
     }
 
     required init?(coder: NSCoder) {
@@ -110,6 +142,28 @@ internal class Settings: NSStackView, Settings_v {
                 self?.setInstantHTTPS((err == nil && resp != nil) ? ms : nil)
             }
         }.resume()
+    }
+
+    @objc private func toggleMenuBarLatency(_ sender: NSSwitch) {
+        Store.shared.set(key: "directstatus_menubarShowLatency", value: controlState(sender))
+        self.callback()
+    }
+
+    @objc private func reloadScriptClicked() {
+        self.callback()
+    }
+
+    @objc private func retireLegacyClicked() {
+        let running = NSWorkspace.shared.runningApplications.filter {
+            $0.bundleURL?.lastPathComponent == "DirectStatus.app"
+        }
+        for app in running {
+            app.terminate()
+        }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+        self.legacyResultField.stringValue = running.isEmpty ? "旧版 DirectStatus 当前未运行；请在已打开的登录项设置中关闭其开关" : "已退出旧版 DirectStatus，请在登录项设置中关闭其自启开关"
     }
 
     @objc private func openActivityMonitor() {

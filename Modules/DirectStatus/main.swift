@@ -68,6 +68,8 @@ public struct DSStatus: Codable {
     public var memoryPressureLevel: Int = 1
     public var swapUsedMB: Int = 0
     public var lastInstantHTTPSMs: Double? = nil
+    public var menuSnapshot: DSMenuSnapshot = DSMenuSnapshot()
+    public var refreshingNetwork: Bool = false
 
     public init() {}
 }
@@ -102,6 +104,14 @@ public class DirectStatus: Module {
             guard let self, let reader = self.reader else { return }
             reader.readNow()
         }
+        self.popupView.onRefreshNetwork = { [weak self] in
+            guard let self, let reader = self.reader else { return }
+            reader.refreshNetworkEnvironment()
+        }
+        self.popupView.onRunAction = { [weak self] cmd in
+            guard let self, let reader = self.reader else { return }
+            reader.runActionCommand(cmd)
+        }
         self.popupView.onMeasureHTTPS = { [weak self] in
             self?.measureHTTPSNow()
         }
@@ -113,6 +123,20 @@ public class DirectStatus: Module {
         }
 
         self.setReaders([self.reader])
+        self.retireLegacyDirectStatusOnceIfNeeded()
+    }
+
+    // 合并后不再让旧版 DirectStatus.app 与 Stats 模块同时占位菜单栏（保留旧 App 本体可随时回退）
+    private func retireLegacyDirectStatusOnceIfNeeded() {
+        guard Store.shared.bool(key: "directstatus_retireLegacyApp", defaultValue: true) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            let running = NSWorkspace.shared.runningApplications.filter {
+                $0.bundleURL?.lastPathComponent == "DirectStatus.app"
+            }
+            for app in running {
+                app.terminate()
+            }
+        }
     }
 
     private func callback(_ value: DSStatus?) {
@@ -127,21 +151,19 @@ public class DirectStatus: Module {
         DispatchQueue.main.async {
             self.popupView.callback(value)
 
-            // 菜单栏小组件：直接显示国外延迟短文本（与原 DirectStatus 菜单栏口径一致）
+            // 菜单栏：合并原 DirectStatus 盾牌状态（🛡✅/🛡⚠️N/🛡◷N/🛡❌）与国外延迟
             let okCode = value.probe.code.hasPrefix("2") || value.probe.code.hasPrefix("3")
-            var text: String
+            let latencyText: String
             if !value.probe.valid {
-                text = "—"
+                latencyText = "—"
             } else if okCode {
-                text = self.formatLatencyShort(value.probe.ttfbMs)
+                latencyText = self.formatLatencyShort(value.probe.ttfbMs)
             } else {
-                text = "断"
+                latencyText = "断"
             }
-            let recentStutter = value.stutterEvents.first.map { Date().timeIntervalSince($0.timestamp) < 300 } ?? false
-            if recentStutter {
-                text = "⚠ " + text
-            }
-            let widgetList = [Stack_t(key: "DS", value: text, label: "国外延迟")]
+            let showLatency = Store.shared.bool(key: "directstatus_menubarShowLatency", defaultValue: true)
+            let text = showLatency ? "\(value.menuSnapshot.compactShield) \(latencyText)" : value.menuSnapshot.shieldTitle
+            let widgetList = [Stack_t(key: "DS", value: text, label: "DirectStatus")]
             self.menuBar.widgets.filter { $0.isActive }.forEach { w in
                 switch w.item {
                 case let widget as StackWidget:

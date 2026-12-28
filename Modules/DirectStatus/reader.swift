@@ -13,7 +13,13 @@ import Darwin
 
 internal class DSReader: Reader<DSStatus> {
     private let sampleQueue = DispatchQueue(label: "eu.exelban.Stats.DirectStatus.monitor", qos: .utility)
+    private let scriptQueue = DispatchQueue(label: "eu.exelban.Stats.DirectStatus.script", qos: .utility)
     private let lock = NSLock()
+
+    private var menuSnapshot = DSMenuSnapshot()
+    private var scriptInFlight = false
+    private var lastScriptAttempt: Date = .distantPast
+    private var refreshingNetwork = false
 
     private var prevCPUTimes: [pid_t: UInt64] = [:]
     private var prevWallTime: Date? = nil
@@ -49,17 +55,80 @@ internal class DSReader: Reader<DSStatus> {
         self.defaultInterval = 3
         self.interval = 3
         self.loadEvents()
+        self.requestScriptSample(force: true)
     }
 
     public override func read() {
         self.sampleQueue.async { [weak self] in
             self?.performSample()
         }
+        self.requestScriptSample(force: false)
     }
 
     public func readNow() {
         self.sampleQueue.async { [weak self] in
             self?.performSample()
+        }
+        self.requestScriptSample(force: true)
+    }
+
+    // MARK: - status.sh 全量菜单脚本调度（默认 20 秒一轮，单次约 1s 且全程在后台）
+
+    public func requestScriptSample(force: Bool) {
+        self.lock.lock()
+        if self.scriptInFlight || (!force && Date().timeIntervalSince(self.lastScriptAttempt) < 20) {
+            self.lock.unlock()
+            return
+        }
+        self.scriptInFlight = true
+        self.lastScriptAttempt = Date()
+        self.lock.unlock()
+
+        self.scriptQueue.async { [weak self] in
+            let snapshot = DSStatusScript.run()
+            guard let self else { return }
+            self.lock.lock()
+            self.menuSnapshot = snapshot
+            self.scriptInFlight = false
+            let status = self.buildStatusLocked(probe: self.readProbeState(), preheat: self.readPreheatText(), engine: self.readEngineVersion())
+            self.lock.unlock()
+            self.deliver(status)
+        }
+    }
+
+    // 原版菜单底部的「立即刷新」：touch flag 触发 root 守护立即重跑 + 清 DNS 缓存 + 6s/16s 回读
+    public func refreshNetworkEnvironment() {
+        self.lock.lock()
+        self.refreshingNetwork = true
+        let currentStatus = self.buildStatusLocked(probe: self.readProbeState(), preheat: self.readPreheatText(), engine: self.readEngineVersion())
+        self.lock.unlock()
+        self.deliver(currentStatus)
+
+        self.scriptQueue.async { [weak self] in
+            DSStatusScript.refreshNetworkEnvironmentNow()
+            self?.requestScriptSample(force: true)
+        }
+
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 6) { [weak self] in
+            self?.requestScriptSample(force: true)
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 16) { [weak self] in
+            self?.requestScriptSample(force: true)
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 18) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.refreshingNetwork = false
+            self.lock.unlock()
+            self.requestScriptSample(force: true)
+        }
+    }
+
+    // 原版 ACT> 动作：执行 shell 命令，6 秒后重新读取脚本结果
+    public func runActionCommand(_ command: String) {
+        DSStatusScript.runShellCommand(command)
+        self.scriptQueue.asyncAfter(deadline: .now() + 6) { [weak self] in
+            self?.requestScriptSample(force: true)
         }
     }
 
@@ -267,6 +336,8 @@ internal class DSReader: Reader<DSStatus> {
         s.topProcessesNow = self.topNow
         s.memoryPressureLevel = self.pressureLevel
         s.swapUsedMB = self.swapUsedMB
+        s.menuSnapshot = self.menuSnapshot
+        s.refreshingNetwork = self.refreshingNetwork
         return s
     }
 
