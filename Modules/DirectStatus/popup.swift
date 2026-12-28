@@ -378,48 +378,33 @@ public class Popup: PopupWrapper {
                 $0.removeFromSuperview()
             }
             if status.stutterEvents.isEmpty {
-                self.appendEventRow(stack, title: "历史记录:", value: "暂未捕获到卡顿", dim: true)
+                let r = popupRow(stack, title: "历史记录:", value: "暂未捕获到卡顿")
+                r.1.textColor = .secondaryLabelColor
+                r.2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             } else {
                 let formatter = DateFormatter()
                 formatter.dateFormat = "HH:mm:ss"
-                for event in status.stutterEvents.prefix(5) {
-                    self.appendEventRow(stack, title: formatter.string(from: event.timestamp), value: event.shortCulprit, dim: false, tip: event.reason)
+                for event in status.stutterEvents.prefix(4) {
+                    let r1 = popupRow(stack, title: formatter.string(from: event.timestamp), value: event.shortCulprit)
+                    r1.2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                    r1.2.toolTip = event.reason
+                    r1.2.heightAnchor.constraint(equalToConstant: 22).isActive = true
 
-                    let sub = LabelField(event.detailLine)
-                    sub.font = NSFont.systemFont(ofSize: 10)
-                    sub.textColor = .secondaryLabelColor
-                    let subRow = NSStackView()
-                    subRow.orientation = .horizontal
-                    subRow.addArrangedSubview(sub)
-                    subRow.heightAnchor.constraint(equalToConstant: 17).isActive = true
-                    stack.addArrangedSubview(subRow)
-                    subRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-                    subRow.setContentCompressionResistancePriority(.required, for: .vertical)
+                    let others = event.topProcesses.dropFirst().prefix(2).map { String(format: "%@ %.0f%%", $0.name, $0.cpu) }.joined(separator: ", ")
+                    if !others.isEmpty {
+                        let r2 = popupRow(stack, title: String(format: "持续 %.0fs · 其他", max(3, event.duration)), value: others)
+                        r2.0.font = NSFont.systemFont(ofSize: 11)
+                        r2.1.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+                        r2.1.textColor = .secondaryLabelColor
+                        r2.2.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                        r2.2.setContentCompressionResistancePriority(.required, for: .vertical)
+                    }
                 }
             }
         }
 
         self.chartRefresh()
         self.resizeToFitContent()
-    }
-
-    private func appendEventRow(_ stack: NSStackView, title: String, value: String, dim: Bool, tip: String? = nil) {
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 6
-        let l = LabelField(title)
-        let v = ValueField(value)
-        if dim { v.textColor = .secondaryLabelColor }
-        v.setContentHuggingPriority(.required, for: .horizontal)
-        row.addArrangedSubview(l)
-        row.addArrangedSubview(NSView())
-        row.addArrangedSubview(v)
-        row.heightAnchor.constraint(equalToConstant: 22).isActive = true
-        row.toolTip = tip
-        stack.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        row.setContentCompressionResistancePriority(.required, for: .vertical)
     }
 
     private func probeStateText(_ status: DSStatus) -> String {
