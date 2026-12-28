@@ -229,6 +229,7 @@
 		AA00000000000000000000A1 /* libIOReport.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5C1E45552D11D66200525864 /* libIOReport.tbd */; };
 		6AAD0628C5A342E89352CE18 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00A862C8E60D4453A1285D86 /* main.swift */; };
 		A4202775EAFB471AA9B05C82 /* status.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2795B1B5D43475AA73E2257 /* status.swift */; };
+		1335C70F05E2493FB9D83811 /* network_preview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37FF8131705F48C083FDCAE3 /* network_preview.swift */; };
 		2F3345F04C36458DAEC03939 /* config.plist in Resources */ = {isa = PBXBuildFile; fileRef = EB0B4001EE4A493490DD48D4 /* config.plist */; };
 		A03FAC45E55F43EAB56C241E /* settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 566E6CDF71D34FE5B0195849 /* settings.swift */; };
 		E5DE8497D4F44B6D8F8AABD2 /* Kit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A2846F72666A9CC00EC1F6D /* Kit.framework */; };
@@ -236,6 +237,7 @@
 		0F61B67C4B1A4843B56E3BA7 /* reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BB8DF9F7940426D99B4DFBD /* reader.swift */; };
 		4B4B89524562451496267390 /* DirectStatus.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1579D19AA0A46F1BFB8696F /* DirectStatus.framework */; };
 		2BDEE05E10E4477A90E68297 /* DirectStatus.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = E1579D19AA0A46F1BFB8696F /* DirectStatus.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		BBE1499BAE48456F88E97066 /* DirectStatus.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1579D19AA0A46F1BFB8696F /* DirectStatus.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -443,6 +445,13 @@
 			remoteInfo = Kit;
 		};
 		D93405D3947044B192D33CB3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9A1410ED229E721100D29793 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C031838AA1834CA080EB39AE;
+			remoteInfo = DirectStatus;
+		};
+		4ACDDFA9FC1C4BCB98A75C2A /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 9A1410ED229E721100D29793 /* Project object */;
 			proxyType = 1;
@@ -818,6 +827,7 @@
 		E1579D19AA0A46F1BFB8696F /* DirectStatus.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = DirectStatus.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		00A862C8E60D4453A1285D86 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		E2795B1B5D43475AA73E2257 /* status.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = status.swift; sourceTree = "<group>"; };
+		37FF8131705F48C083FDCAE3 /* network_preview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = network_preview.swift; sourceTree = "<group>"; };
 		EB0B4001EE4A493490DD48D4 /* config.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = config.plist; sourceTree = "<group>"; };
 		566E6CDF71D34FE5B0195849 /* settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = settings.swift; sourceTree = "<group>"; };
 		B824D2F3203C48AAA3A63DB0 /* popup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = popup.swift; sourceTree = "<group>"; };
@@ -907,6 +917,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BBE1499BAE48456F88E97066 /* DirectStatus.framework in Frameworks */,
 				9A2847D62666AA9C00EC1F6D /* Kit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1451,6 +1462,7 @@
 		707A0BFD737644D5AF4BD97C /* DirectStatus */ = {
 			isa = PBXGroup;
 			children = (
+				37FF8131705F48C083FDCAE3 /* network_preview.swift */,
 				E2795B1B5D43475AA73E2257 /* status.swift */,
 				00A862C8E60D4453A1285D86 /* main.swift */,
 				9BB8DF9F7940426D99B4DFBD /* reader.swift */,
@@ -1759,6 +1771,7 @@
 			);
 			dependencies = (
 				9A2847D92666AA9C00EC1F6D /* PBXTargetDependency */,
+				52CCDEABB01D4B3AA041A7BE /* PBXTargetDependency */,
 			);
 			name = Net;
 			packageProductDependencies = (
@@ -2548,6 +2561,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1335C70F05E2493FB9D83811 /* network_preview.swift in Sources */,
 				A4202775EAFB471AA9B05C82 /* status.swift in Sources */,
 				A03FAC45E55F43EAB56C241E /* settings.swift in Sources */,
 				0F61B67C4B1A4843B56E3BA7 /* reader.swift in Sources */,
@@ -2708,6 +2722,11 @@
 			isa = PBXTargetDependency;
 			target = C031838AA1834CA080EB39AE /* DirectStatus */;
 			targetProxy = D93405D3947044B192D33CB3 /* PBXContainerItemProxy */;
+		};
+		52CCDEABB01D4B3AA041A7BE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C031838AA1834CA080EB39AE /* DirectStatus */;
+			targetProxy = 4ACDDFA9FC1C4BCB98A75C2A /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 

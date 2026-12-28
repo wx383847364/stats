@@ -11,8 +11,10 @@
 
 import Cocoa
 import Kit
+import DirectStatus
 
 internal class Preview: PreviewWrapper {
+    private var dsPanel: DSNetworkPreviewPanel? = nil
     private var latestProcesses: [Network_Process]?
     private var latestUsage: Network_Usage?
     private var latestConnectivity: Network_Connectivity?
@@ -100,7 +102,14 @@ internal class Preview: PreviewWrapper {
         self.addArrangedSubview(PreferencesSection(title: localizedString("Usage history"), accessory: self.historyControl, [self.historyView()]))
         
         self.addArrangedSubview(PreferencesSection(title: localizedString("Connectivity history"), [self.connectivityView()]))
-        
+
+        // DirectStatus 完整面板（共享后台 Reader 数据，离开页面自动停止监听）
+        let dsPanel = DSNetworkPreviewPanel()
+        self.dsPanel = dsPanel
+        self.addArrangedSubview(dsPanel)
+        dsPanel.widthAnchor.constraint(equalTo: self.widthAnchor).isActive = true
+        dsPanel.start()
+
         let splitView = NSStackView()
         splitView.orientation = .horizontal
         splitView.distribution = .fillEqually
@@ -122,6 +131,8 @@ internal class Preview: PreviewWrapper {
     }
     
     public override func unloadContent() {
+        self.dsPanel?.stop()
+        self.dsPanel = nil
         self.processes?.setLock(false)
         self.arrangedSubviews.forEach { self.removeArrangedSubview($0) }
         self.subviews.forEach { $0.removeFromSuperview() }

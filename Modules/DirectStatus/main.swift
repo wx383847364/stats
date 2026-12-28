@@ -75,10 +75,15 @@ public struct DSStatus: Codable {
 }
 
 public class DirectStatus: Module {
+    // 供「网络」Preview 等其它原生页面共享同一个后台 Reader 与采样结果（避免重复跑 status.sh / 进程采样）
+    public static weak var shared: DirectStatus? = nil
+    public static let statusDidUpdateNotification = Notification.Name("eu.exelban.Stats.DirectStatus.statusDidUpdate")
+
     public let popupView: Popup
     private let settingsView: Settings
     private var reader: DSReader?
     public let chartHistory = LineChartData(capacity: 180)
+    public private(set) var latestStatus: DSStatus = DSStatus()
 
     public init() {
         self.popupView = Popup(.directstatus, history: self.chartHistory)
@@ -89,6 +94,7 @@ public class DirectStatus: Module {
             popup: self.popupView,
             settings: self.settingsView
         )
+        DirectStatus.shared = self
         guard self.available else { return }
 
         self.reader = DSReader(.directstatus) { [weak self] value in
@@ -149,7 +155,12 @@ public class DirectStatus: Module {
         }
 
         DispatchQueue.main.async {
-            self.popupView.callback(value)
+            var merged = value
+            if merged.lastInstantHTTPSMs == nil {
+                merged.lastInstantHTTPSMs = self.latestStatus.lastInstantHTTPSMs
+            }
+            self.latestStatus = merged
+            self.popupView.callback(merged)
 
             // 菜单栏：合并原 DirectStatus 盾牌状态（🛡✅/🛡⚠️N/🛡◷N/🛡❌）与国外延迟
             let okCode = value.probe.code.hasPrefix("2") || value.probe.code.hasPrefix("3")
@@ -172,7 +183,67 @@ public class DirectStatus: Module {
                     break
                 }
             }
+
+            NotificationCenter.default.post(name: DirectStatus.statusDidUpdateNotification, object: self)
         }
+    }
+
+    // MARK: - 供 Preview 面板与弹窗共用的公开动作
+
+    public func refreshNow() {
+        self.reader?.readNow()
+    }
+
+    public func refreshNetwork() {
+        self.reader?.refreshNetworkEnvironment()
+        if let snap = self.reader?.snapshot() {
+            self.callback(snap)
+        }
+    }
+
+    public func runAction(_ command: String) {
+        self.reader?.runActionCommand(command)
+    }
+
+    public func clearStutterEvents() {
+        self.reader?.clearStutterHistory()
+        if let snap = self.reader?.snapshot() {
+            self.callback(snap)
+        }
+    }
+
+    public static func openFullCheckReport() {
+        let checkCmd = "bash /usr/local/bin/sleep-doctor.sh check"
+        let osa = Process()
+        osa.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        osa.arguments = [
+            "-e", "tell application \"Terminal\" to do script \"\(checkCmd)\"",
+            "-e", "tell application \"Terminal\" to activate"
+        ]
+        try? osa.run()
+    }
+
+    public static func revealHealLog() {
+        let path = "/var/log/directstatus-heal.log"
+        guard FileManager.default.fileExists(atPath: path) else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-R", path]
+        try? p.run()
+    }
+
+    public static func openSleepLog() {
+        let logPath = "/var/log/sleep-doctor.log"
+        let tmpLog = "/tmp/sleep-doctor.log"
+        let target = FileManager.default.isReadableFile(atPath: logPath) ? logPath : tmpLog
+        let reveal = Process()
+        reveal.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        reveal.arguments = ["-R", target]
+        try? reveal.run()
+        let textEdit = Process()
+        textEdit.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        textEdit.arguments = ["-a", "TextEdit", target]
+        try? textEdit.run()
     }
 
     private func formatLatencyShort(_ ms: Double) -> String {
@@ -182,7 +253,7 @@ public class DirectStatus: Module {
         return String(format: "%.0fms", ms)
     }
 
-    private func measureHTTPSNow() {
+    public func measureHTTPSNow() {
         guard let url = URL(string: "https://www.gstatic.com/generate_204") else { return }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         request.httpMethod = "HEAD"
@@ -192,8 +263,10 @@ public class DirectStatus: Module {
             DispatchQueue.main.async {
                 guard let self else { return }
                 let ok = error == nil && (response as? HTTPURLResponse).map { $0.statusCode < 400 } ?? false
+                self.latestStatus.lastInstantHTTPSMs = ok ? ms : -1
                 self.popupView.setInstantHTTPS(ok ? ms : nil)
                 self.settingsView.setInstantHTTPS(ok ? ms : nil)
+                NotificationCenter.default.post(name: DirectStatus.statusDidUpdateNotification, object: self)
             }
         }.resume()
     }
