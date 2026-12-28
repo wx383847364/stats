@@ -2,40 +2,57 @@
 //  popup.swift
 //  DirectStatus
 //
+//  完全使用 Stats Kit 原生弹窗组件（与 RAM / Network 模块一致）：
+//  Dashboard(PieChartView + PopupDashboardDetailsRow)、LineChartView、
+//  SeparatorView + PopupButton、popupRow(LabelField + ValueField)、ProcessesView。
+//
 
 import Cocoa
 import Kit
 
 internal class Popup: PopupWrapper {
     private let cache = PopupCache<DSStatus>()
+    private let history: LineChartData
 
-    // 网络卡片
-    private let latencyValueField = NSTextField(labelWithString: "—")
-    private let latencyBadgeField = NSTextField(labelWithString: "")
-    private let detailField = NSTextField(labelWithString: "")
-    private let preheatField = NSTextField(labelWithString: "")
-    private let engineField = NSTextField(labelWithString: "")
-    private let httpsField = NSTextField(labelWithString: "")
+    // Dashboard
+    private var preheatCircle: PieChartView?
+    private var latencyDashField: NSTextField?
+    private var statusDashField: NSTextField?
+    private var pressureDashField: NSTextField?
 
-    // 卡顿侦探区域
-    private let monitorStatusField = NSTextField(labelWithString: "")
-    private let liveLoadField = NSTextField(labelWithString: "")
-    private let eventContainer = NSStackView()
+    // 网络详情
+    private var statusField: ValueField?
+    private var ttfbField: ValueField?
+    private var dnsField: ValueField?
+    private var tlsField: ValueField?
+    private var waitField: ValueField?
+    private var preheatField: ValueField?
+    private var engineField: ValueField?
+    private var instantRow: NSView?
+    private var instantField: ValueField?
+
+    // 卡顿侦探
+    private var monitorField: ValueField?
+    private var wsField: ValueField?
+    private var swapField: ValueField?
+    private var processes: ProcessesView?
+
+    // 最近卡顿记录容器
+    private var eventsStack: NSStackView?
 
     public var onRefresh: (() -> Void)?
     public var onMeasureHTTPS: (() -> Void)?
     public var onClearStutter: (() -> Void)?
 
-    public init(_ module: ModuleType) {
+    private let processRowCount = 5
+
+    public init(_ module: ModuleType, history: LineChartData) {
+        self.history = history
         super.init(module, frame: NSRect(x: 0, y: 0, width: Constants.Popup.width, height: 0))
+
         self.orientation = .vertical
-        self.spacing = Constants.Popup.spacing
-        self.edgeInsets = NSEdgeInsets(
-            top: Constants.Popup.margins,
-            left: Constants.Popup.margins,
-            bottom: Constants.Popup.margins,
-            right: Constants.Popup.margins
-        )
+        self.distribution = .fill
+        self.spacing = 0
     }
 
     required init?(coder: NSCoder) {
@@ -43,213 +60,384 @@ internal class Popup: PopupWrapper {
     }
 
     public override func loadContent() {
-        // 1. 网络与 DNS 区块
-        self.addSection(SeparatorView(label: "国外延迟与 DNS"))
+        self.addSection(self.initDashboard())
+        self.addSection(self.initChart())
+        self.addSection(self.initDetails())
+        self.addSection(self.initStutterMonitor())
+        self.addSection(self.initProcesses())
+        self.addSection(self.initEvents())
 
-        let netCard = self.makeCard()
-        let headerRow = NSStackView()
-        headerRow.orientation = .horizontal
-        headerRow.alignment = .centerY
-        headerRow.distribution = .fill
-
-        self.latencyValueField.font = .systemFont(ofSize: 20, weight: .semibold)
-        self.latencyBadgeField.font = .systemFont(ofSize: 11, weight: .medium)
-        self.latencyBadgeField.alignment = .right
-
-        headerRow.addArrangedSubview(self.latencyValueField)
-        headerRow.addArrangedSubview(self.latencyBadgeField)
-        netCard.addArrangedSubview(headerRow)
-
-        [self.detailField, self.preheatField, self.engineField, self.httpsField].forEach { field in
-            field.font = .systemFont(ofSize: 11)
-            field.textColor = .secondaryLabelColor
-            field.maximumNumberOfLines = 2
-            field.cell?.wraps = true
-            field.widthAnchor.constraint(equalTo: netCard.widthAnchor, constant: -2 * Constants.Popup.margins).isActive = true
-            netCard.addArrangedSubview(field)
-        }
-        self.httpsField.isHidden = true
-
-        let netButtons = NSStackView()
-        netButtons.orientation = .horizontal
-        netButtons.spacing = 8
-        netButtons.addArrangedSubview(NSButton(title: "立即刷新", target: self, action: #selector(self.refreshClicked)))
-        netButtons.addArrangedSubview(NSButton(title: "实测 204 延迟", target: self, action: #selector(self.measureClicked)))
-        netButtons.addArrangedSubview(NSButton(title: "完整体检报告", target: self, action: #selector(self.reportClicked)))
-        netCard.addArrangedSubview(netButtons)
-
-        self.addSection(netCard)
-
-        // 2. 卡顿侦探区块
-        self.addSection(SeparatorView(label: "卡顿侦探 · 鼠标卡顿时谁在偷跑"))
-
-        let summaryCard = self.makeCard()
-        self.monitorStatusField.font = .systemFont(ofSize: 11, weight: .medium)
-        self.liveLoadField.font = .systemFont(ofSize: 11)
-        self.liveLoadField.textColor = .secondaryLabelColor
-        self.liveLoadField.maximumNumberOfLines = 2
-        self.liveLoadField.cell?.wraps = true
-        summaryCard.addArrangedSubview(self.monitorStatusField)
-        summaryCard.addArrangedSubview(self.liveLoadField)
-        self.addSection(summaryCard)
-
-        self.eventContainer.orientation = .vertical
-        self.eventContainer.spacing = 6
-        self.eventContainer.alignment = .leading
-        self.addSection(self.eventContainer)
-
-        let actionRow = NSStackView()
-        actionRow.orientation = .horizontal
-        actionRow.spacing = 8
-        actionRow.addArrangedSubview(NSButton(title: "打开活动监视器", target: self, action: #selector(self.openActivityMonitor)))
-        actionRow.addArrangedSubview(NSButton(title: "清空记录", target: self, action: #selector(self.clearStutterClicked)))
-        self.addSection(actionRow)
-
-        self.render(DSStatus())
+        self.resizeToFitContent()
     }
 
-    private func makeCard() -> NSStackView {
+    public override func unloadContent() {
+        self.preheatCircle = nil
+        self.latencyDashField = nil
+        self.statusDashField = nil
+        self.pressureDashField = nil
+        self.statusField = nil
+        self.ttfbField = nil
+        self.dnsField = nil
+        self.tlsField = nil
+        self.waitField = nil
+        self.preheatField = nil
+        self.engineField = nil
+        self.instantRow = nil
+        self.instantField = nil
+        self.monitorField = nil
+        self.wsField = nil
+        self.swapField = nil
+        self.processes = nil
+        self.eventsStack = nil
+    }
+
+    public override func appear() {
+        self.replay(self.cache, render: self.render)
+        self.chartRefresh()
+        self.onRefresh?()
+    }
+
+    public override func disappear() {
+        self.processes?.setLock(false)
+    }
+
+    // MARK: - Views
+
+    private func initDashboard() -> NSView {
+        let view = NSStackView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: Constants.Popup.dashboardHeight))
+        view.heightAnchor.constraint(equalToConstant: view.bounds.height).isActive = true
+        view.orientation = .horizontal
+        view.distribution = .fillEqually
+        view.spacing = Constants.Popup.margins
+        view.edgeInsets = .init(top: Constants.Popup.margins, left: Constants.Popup.margins, bottom: Constants.Popup.margins, right: Constants.Popup.margins)
+
+        let circle = PieChartView(drawValue: true, lineWidth: 10)
+        circle.toolTip = "DNS 预热命中率"
+        self.preheatCircle = circle
+
+        let details = NSStackView()
+        details.orientation = .vertical
+        details.alignment = .leading
+        details.spacing = Constants.Popup.spacing * 2
+
+        let latency = PopupDashboardDetailsRow(
+            icon: "globe",
+            title: "国外首字节延迟",
+            dafaultValue: "n/a"
+        )
+        self.latencyDashField = latency.valueView
+
+        let status = PopupDashboardDetailsRow(
+            icon: "checkmark.circle",
+            title: "网络状态",
+            dafaultValue: "n/a"
+        )
+        self.statusDashField = status.valueView
+
+        let pressure = PopupDashboardDetailsRow(
+            icon: "memorychip",
+            title: "内存压力",
+            dafaultValue: "n/a"
+        )
+        self.pressureDashField = pressure.valueView
+
+        details.addArrangedSubview(latency)
+        details.addArrangedSubview(status)
+        details.addArrangedSubview(pressure)
+
+        view.addArrangedSubview(circle)
+        view.addArrangedSubview(details)
+
+        return view
+    }
+
+    private func initChart() -> NSView {
+        let chartHeight: CGFloat = 90 + Constants.Popup.separatorHeight
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: chartHeight))
+        view.heightAnchor.constraint(equalToConstant: chartHeight).isActive = true
+
+        let separator = separatorView("延迟历史 (ms)", origin: NSPoint(x: 0, y: chartHeight - Constants.Popup.separatorHeight), width: self.frame.width)
+        let chartFrame = NSRect(x: 1, y: 0, width: view.frame.width - 2, height: separator.frame.origin.y)
+        let chart = LineChartView(
+            frame: chartFrame,
+            suffix: " ms",
+            color: .controlAccentColor,
+            scale: .none,
+            fixedScale: 1,
+            history: self.history
+        )
+
+        view.addSubview(separator)
+        view.addSubview(chart)
+        self.chartView = chart
+
+        return view
+    }
+
+    private var chartView: LineChartView?
+
+    private func makeSmallButton(_ title: String, action: Selector, tip: String? = nil) -> NSButton {
+        let btn = NSButton(title: title, target: self, action: action)
+        btn.bezelStyle = .rounded
+        btn.controlSize = .small
+        btn.font = .systemFont(ofSize: 11)
+        btn.toolTip = tip
+        return btn
+    }
+
+    private func initDetails() -> NSView {
+        let view = NSStackView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: 0))
+        view.orientation = .vertical
+        view.spacing = 0
+
+        view.addArrangedSubview(SeparatorView(
+            label: "网络与 DNS",
+            button: PopupButton(toolTip: "立即刷新", icon: "arrow.clockwise") { [weak self] in
+                self?.onRefresh?()
+            }
+        ))
+
+        self.statusField = popupRow(view, title: "网络状态:", value: "—").1
+        self.ttfbField = popupRow(view, title: "首字节延迟 (TTFB):", value: "n/a").1
+        self.dnsField = popupRow(view, title: "DNS 解析:", value: "n/a").1
+        self.tlsField = popupRow(view, title: "TLS 握手:", value: "n/a").1
+        self.waitField = popupRow(view, title: "服务器响应:", value: "n/a").1
+        self.preheatField = popupRow(view, title: "DNS 预热:", value: "n/a").1
+        self.engineField = popupRow(view, title: "路由引擎:", value: "n/a").1
+
+        let instant = popupRow(view, title: "即时实测:", value: "")
+        self.instantField = instant.1
+        self.instantRow = instant.2
+        instant.2.isHidden = true
+
+        let buttons = NSStackView()
+        buttons.orientation = .horizontal
+        buttons.spacing = 6
+        buttons.edgeInsets = NSEdgeInsets(top: 3, left: 0, bottom: 5, right: 0)
+        buttons.addArrangedSubview(self.makeSmallButton("实测 204 延迟", action: #selector(self.measureClicked)))
+        buttons.addArrangedSubview(self.makeSmallButton("完整体检报告", action: #selector(self.reportClicked), tip: "在终端运行 sleep-doctor.sh check"))
+        view.addArrangedSubview(buttons)
+
+        return view
+    }
+
+    private func initStutterMonitor() -> NSView {
+        let view = NSStackView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: 0))
+        view.orientation = .vertical
+        view.spacing = 0
+
+        view.addArrangedSubview(SeparatorView(
+            label: "卡顿侦探",
+            button: PopupButton(toolTip: "清空卡顿记录", icon: "trash") { [weak self] in
+                self?.onClearStutter?()
+            }
+        ))
+
+        self.monitorField = popupRow(view, title: "后台监控:", value: "—").1
+        self.wsField = popupRow(view, title: "WindowServer:", value: "n/a").1
+        self.swapField = popupRow(view, title: "SWAP:", value: "n/a").1
+
+        return view
+    }
+
+    private func initProcesses() -> NSView {
+        let view = NSStackView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: 0))
+        view.orientation = .vertical
+        view.spacing = 0
+
+        view.addArrangedSubview(SeparatorView(label: "当前进程 CPU 排行"))
+
+        let container = ProcessesView(
+            frame: NSRect(x: 0, y: 0, width: self.frame.width, height: CGFloat(self.processRowCount) * 22),
+            values: [("Usage", nil)],
+            n: self.processRowCount
+        )
+        self.processes = container
+        view.addArrangedSubview(container)
+
+        return view
+    }
+
+    private func initEvents() -> NSView {
+        let view = NSStackView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: 0))
+        view.orientation = .vertical
+        view.spacing = 0
+
+        view.addArrangedSubview(SeparatorView(label: "最近卡顿记录"))
+
         let stack = NSStackView()
         stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
-        stack.wantsLayer = true
-        stack.layer?.cornerRadius = Constants.Popup.radius
-        return stack
+        stack.distribution = .fill
+        stack.spacing = 0
+        self.eventsStack = stack
+        view.addArrangedSubview(stack)
+
+        return view
     }
+
+    // MARK: - Updates
 
     public func callback(_ status: DSStatus) {
         self.apply(status, to: self.cache, render: self.render)
     }
 
     public func setInstantHTTPS(_ ms: Double?) {
-        if let ms {
-            self.httpsField.isHidden = false
-            self.httpsField.stringValue = String(format: "即时实测（%@）：往返 %.0f ms", "generate_204", ms)
-            self.httpsField.textColor = ms > 1200 ? .systemOrange : .secondaryLabelColor
+        guard self.contentLoaded else { return }
+        DispatchQueue.main.async {
+            self.instantRow?.isHidden = false
+            if let ms {
+                self.instantField?.stringValue = String(format: "%.0f ms", ms)
+            } else {
+                self.instantField?.stringValue = "超时 / 不可达"
+            }
             self.resizeToFitContent()
-        } else {
-            self.httpsField.isHidden = false
-            self.httpsField.stringValue = "即时实测失败：当前网络无法访问该地址（可能隧道未开启）"
-            self.httpsField.textColor = .systemRed
-            self.resizeToFitContent()
+        }
+    }
+
+    private func chartRefresh() {
+        DispatchQueue.main.async {
+            self.chartView?.historyUpdated()
+            self.chartView?.display()
         }
     }
 
     private func render(_ status: DSStatus) {
-        // 网络部分
         let p = status.probe
-        let nowEpoch = Date().timeIntervalSince1970
-        if !p.valid {
-            self.latencyValueField.stringValue = "未采样"
-            self.latencyBadgeField.stringValue = "引擎未运行?"
-            self.latencyBadgeField.textColor = .secondaryLabelColor
-            self.detailField.stringValue = "未读取到 /var/run/directstatus-probe.state，请先安装并运行 DirectStatus 路由引擎。"
-        } else if p.code == "000" {
-            self.latencyValueField.stringValue = "探针未通过"
-            self.latencyBadgeField.stringValue = "国外可能打不开"
-            self.latencyBadgeField.textColor = .systemRed
-            self.detailField.stringValue = "目标 " + (p.url.isEmpty ? "generate_204" : p.url)
-        } else {
-            let ms = p.ttfbMs
-            self.latencyValueField.stringValue = String(format: "首字节 %.0f ms", ms)
-            if ms < 1200 {
-                self.latencyBadgeField.stringValue = "✓ 正常"
-                self.latencyBadgeField.textColor = .systemGreen
-            } else if ms < 2500 {
-                self.latencyBadgeField.stringValue = "⚠ 一般"
-                self.latencyBadgeField.textColor = .systemOrange
-            } else {
-                self.latencyBadgeField.stringValue = "⚠ 很慢"
-                self.latencyBadgeField.textColor = .systemRed
-            }
-            let age = Int(nowEpoch - p.timestamp)
-            let ageStr = age < 60 ? "刚刚" : (age < 900 ? "\(age / 60) 分钟前" : "已过期 \(age / 60) 分钟")
-            let tls = max(0, p.tlsMs)
-            let wait = max(0, p.ttfbMs - p.dnsMs - tls)
-            self.detailField.stringValue = String(
-                format: "DNS %.0f · 握手 %.0f · 等响应 %.0f ms（%@）",
-                max(0, p.dnsMs), tls, wait, ageStr
-            )
+        let now = Date().timeIntervalSince1970
+        let okCode = p.code.hasPrefix("2") || p.code.hasPrefix("3")
+        let stale = p.valid && (now - p.timestamp) > 900
+
+        // Dashboard
+        var preheatRatio: Double = 0
+        let hp = status.preheatParts
+        if hp.total > 0 {
+            preheatRatio = Double(hp.ok) / Double(hp.total)
         }
-        self.preheatField.stringValue = "DNS 预热：" + status.preheatText
-        self.engineField.stringValue = "引擎 \(status.engineVersion) · 卡顿记录保留最近 30 次"
+        self.preheatCircle?.setValue(preheatRatio)
+        self.preheatCircle?.setNonActiveSegmentColor(.lightGray)
+        self.preheatCircle?.display()
+        self.preheatCircle?.toolTip = "DNS 预热命中率: \(Int(preheatRatio * 100))%"
 
-        // 卡顿侦探部分
-        self.monitorStatusField.stringValue = status.stutterMonitorEnabled
-            ? "● 后台监控中（每 3 秒采样）"
-            : "○ 卡顿监控已暂停（可在设置中开启）"
-        self.monitorStatusField.textColor = status.stutterMonitorEnabled ? .systemGreen : .secondaryLabelColor
+        self.latencyDashField?.stringValue = (p.valid && okCode) ? String(format: "%.0f ms", p.ttfbMs) : "n/a"
+        self.statusDashField?.stringValue = self.probeStateText(status)
+        self.pressureDashField?.stringValue = self.pressureText(status.memoryPressureLevel)
 
-        let topStr = status.topProcessesNow.prefix(3).map { String(format: "%@ %.0f%%", $0.name, $0.cpu) }.joined(separator: " · ")
-        self.liveLoadField.stringValue = String(
-            format: "当前 WindowServer %.0f%% · 内存压力等级 %d · Swap %d MB\n当前最高进程：%@",
-            status.windowServerCPU, status.memoryPressureLevel, status.swapUsedMB,
-            topStr.isEmpty ? "暂无" : topStr
-        )
-
-        self.eventContainer.arrangedSubviews.forEach {
-            self.eventContainer.removeArrangedSubview($0)
-            $0.removeFromSuperview()
+        // 网络详情
+        self.statusField?.stringValue = self.probeStateText(status)
+        if p.valid && okCode {
+            let dns = max(0, p.dnsMs)
+            let tlsText = p.tlsMs >= 0 ? String(format: "%.0f ms", p.tlsMs) : "—"
+            let tlsVal = p.tlsMs > 0 ? p.tlsMs : 0
+            let wait = max(0, p.ttfbMs - dns - tlsVal)
+            self.ttfbField?.stringValue = String(format: "%.0f ms", p.ttfbMs)
+            self.dnsField?.stringValue = String(format: "%.0f ms", dns)
+            self.tlsField?.stringValue = tlsText
+            self.waitField?.stringValue = String(format: "%.0f ms", wait)
+        } else {
+            self.ttfbField?.stringValue = "n/a"
+            self.dnsField?.stringValue = "n/a"
+            self.tlsField?.stringValue = "n/a"
+            self.waitField?.stringValue = "n/a"
         }
 
-        let width = self.frame.width - 2 * Constants.Popup.margins
-        if status.stutterEvents.isEmpty {
-            let empty = NSTextField(labelWithString: "暂未捕获到明显卡顿。捕获后会自动记录当时的元凶进程。")
-            empty.font = .systemFont(ofSize: 11)
-            empty.textColor = .secondaryLabelColor
-            empty.widthAnchor.constraint(equalToConstant: width).isActive = true
-            self.eventContainer.addArrangedSubview(empty)
-        } else {
+        if p.valid {
             let formatter = DateFormatter()
-            formatter.dateFormat = "MM-dd HH:mm:ss"
-            for event in status.stutterEvents.prefix(6) {
-                self.eventContainer.addArrangedSubview(self.makeEventCard(event, formatter: formatter, width: width))
+            formatter.dateFormat = "HH:mm:ss"
+            let timeStr = formatter.string(from: Date(timeIntervalSince1970: p.timestamp))
+            self.engineField?.stringValue = "\(status.engineVersion) · \(timeStr)" + (stale ? " (已过期)" : "")
+        } else {
+            self.engineField?.stringValue = status.engineVersion
+        }
+        self.preheatField?.stringValue = status.preheatText
+
+        // 卡顿侦探
+        self.monitorField?.stringValue = status.stutterMonitorEnabled ? "运行中 (3s)" : "已暂停"
+        self.wsField?.stringValue = String(format: "%.0f%%", status.windowServerCPU)
+        self.swapField?.stringValue = "\(status.swapUsedMB) MB"
+
+        // 当前进程榜
+        if let procView = self.processes {
+            let topList = Array(status.topProcessesNow.prefix(self.processRowCount))
+            for i in 0..<self.processRowCount {
+                if i < topList.count {
+                    let item = topList[i]
+                    let tp = TopProcess(pid: item.pid ?? 0, name: item.name, usage: item.cpu)
+                    procView.set(i, tp, ["\(Int(item.cpu))%"])
+                } else {
+                    procView.set(i, nil, [])
+                }
             }
         }
+
+        // 最近卡顿记录（纯原生行，无卡片）
+        if let stack = self.eventsStack {
+            stack.arrangedSubviews.forEach {
+                stack.removeArrangedSubview($0)
+                $0.removeFromSuperview()
+            }
+            if status.stutterEvents.isEmpty {
+                let empty = popupRow(stack, title: "最近记录:", value: "暂无捕获").1
+                empty.textColor = .secondaryLabelColor
+            } else {
+                let formatter = DateFormatter()
+                formatter.dateFormat = "HH:mm:ss"
+                let totalText = popupRow(stack, title: "累计记录:", value: "\(status.stutterEvents.count) 次（显示最近 5 次）").1
+                totalText.textColor = .secondaryLabelColor
+
+                for event in status.stutterEvents.prefix(5) {
+                    let main = popupRow(stack, title: formatter.string(from: event.timestamp), value: event.shortCulprit)
+                    let sub = LabelField(event.detailLine)
+                    sub.font = NSFont.systemFont(ofSize: 10)
+                    sub.textColor = .secondaryLabelColor
+                    let subRow = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: 16))
+                    sub.frame = NSRect(x: 0, y: 0, width: self.frame.width, height: 16)
+                    subRow.addSubview(sub)
+                    subRow.heightAnchor.constraint(equalToConstant: 16).isActive = true
+                    stack.addArrangedSubview(subRow)
+                    main.2.toolTip = event.reason
+                }
+            }
+        }
+
+        self.chartRefresh()
         self.resizeToFitContent()
     }
 
-    private func makeEventCard(_ event: StutterEvent, formatter: DateFormatter, width: CGFloat) -> NSView {
-        let card = self.makeCard()
-        let title = NSTextField(labelWithString: "\(formatter.string(from: event.timestamp)) · \(event.reason)")
-        title.font = .systemFont(ofSize: 11, weight: .medium)
-        title.maximumNumberOfLines = 2
-        title.cell?.wraps = true
-
-        let procs = event.topProcesses.map { String(format: "%@ %.0f%%", $0.name, $0.cpu) }.joined(separator: " · ")
-        let sub = NSTextField(labelWithString: String(format: "持续约 %.0f 秒 · Top：%@", max(3, event.duration), procs))
-        sub.font = .systemFont(ofSize: 10)
-        sub.textColor = .secondaryLabelColor
-        sub.maximumNumberOfLines = 3
-        sub.cell?.wraps = true
-
-        card.addArrangedSubview(title)
-        card.addArrangedSubview(sub)
-        card.widthAnchor.constraint(equalToConstant: width).isActive = true
-        return card
+    private func probeStateText(_ status: DSStatus) -> String {
+        let p = status.probe
+        if !p.valid { return "未采样" }
+        let okCode = p.code.hasPrefix("2") || p.code.hasPrefix("3")
+        if okCode {
+            if p.ttfbMs < 1200 { return "✓ 正常" }
+            if p.ttfbMs < 2500 { return "· 一般" }
+            return "⚠ 很慢"
+        }
+        return "⚠ 探针未通过"
     }
+
+    private func pressureText(_ level: Int) -> String {
+        switch level {
+        case 1, 2: return "正常"
+        case 3: return "偏紧"
+        default: return "临界 (\(level))"
+        }
+    }
+
+    // MARK: - Actions
 
     @objc private func refreshClicked() {
         self.onRefresh?()
     }
 
     @objc private func measureClicked() {
-        self.httpsField.isHidden = false
-        self.httpsField.stringValue = "正在实测 HTTPS 往返延迟…"
-        self.httpsField.textColor = .secondaryLabelColor
+        self.instantRow?.isHidden = false
+        self.instantField?.stringValue = "测试中…"
         self.resizeToFitContent()
         self.onMeasureHTTPS?()
     }
 
     @objc private func clearStutterClicked() {
         self.onClearStutter?()
-    }
-
-    @objc private func openActivityMonitor() {
-        let path = "/System/Applications/Utilities/Activity Monitor.app"
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
     }
 
     @objc private func reportClicked() {
@@ -261,5 +449,27 @@ internal class Popup: PopupWrapper {
             "-e", "tell application \"Terminal\" to activate"
         ]
         try? osa.run()
+    }
+}
+
+// MARK: - 状态展示辅助
+
+extension DSStatus {
+    var preheatParts: (ok: Int, total: Int) {
+        let parts = self.preheatRaw.split(separator: " ")
+        guard parts.count >= 3 else { return (0, 0) }
+        return (Int(parts[1]) ?? 0, Int(parts[2]) ?? 0)
+    }
+}
+
+extension StutterEvent {
+    var shortCulprit: String {
+        guard let first = self.topProcesses.first else { return self.reason }
+        return String(format: "%@ %.0f%%", first.name, first.cpu)
+    }
+
+    var detailLine: String {
+        let top = self.topProcesses.prefix(3).map { String(format: "%@ %.0f%%", $0.name, $0.cpu) }.joined(separator: " · ")
+        return String(format: "持续约 %.0f 秒 · %@ · Swap %d MB", max(3, self.duration), top, self.swapUsedMB)
     }
 }

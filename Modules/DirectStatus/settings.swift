@@ -50,20 +50,20 @@ internal class Settings: NSStackView, Settings_v {
 
         self.addArrangedSubview(monitorSection)
 
-        // 2. 网络与工具按钮
+        // 2. 网络与工具按钮（原生 PreferencesRow 排列）
         let toolsSection = PreferencesSection(title: "网络诊断工具", subtitle: "DirectStatus 路由引擎需保持独立后台运行（本模块只读取它的状态文件，不改动路由配置）。")
-        let btnRow = NSStackView()
-        btnRow.orientation = .horizontal
-        btnRow.spacing = 8
-        btnRow.addArrangedSubview(NSButton(title: "立即实测 204", target: self, action: #selector(self.measureHTTPS)))
-        btnRow.addArrangedSubview(NSButton(title: "打开活动监视器", target: self, action: #selector(self.openActivityMonitor)))
+        let measureBtn = NSButton(title: "立即实测 204", target: self, action: #selector(self.measureHTTPS))
+        measureBtn.bezelStyle = .rounded
+        measureBtn.controlSize = .regular
+        let activityBtn = NSButton(title: "活动监视器", target: self, action: #selector(self.openActivityMonitor))
+        activityBtn.bezelStyle = .rounded
+        activityBtn.controlSize = .regular
 
+        toolsSection.addArrangedSubview(PreferencesRow("即时 HTTPS 测速", "测试 generate_204 往返延迟", component: measureBtn))
+        toolsSection.addArrangedSubview(PreferencesRow("系统进程详情", "打开 macOS 活动监视器", component: activityBtn))
+        toolsSection.addArrangedSubview(self.httpsResultField)
         self.httpsResultField.font = .systemFont(ofSize: 11)
         self.httpsResultField.textColor = .secondaryLabelColor
-        self.httpsResultField.stringValue = ""
-
-        toolsSection.addArrangedSubview(btnRow)
-        toolsSection.addArrangedSubview(self.httpsResultField)
         self.addArrangedSubview(toolsSection)
 
     }

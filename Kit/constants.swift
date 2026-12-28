@@ -90,6 +90,7 @@ public enum ModuleType: Int {
         case .disk: return 3
         case .network: return 4
         case .battery: return 2
+        case .directstatus: return 0
         default: return nil
         }
     }

@@ -96,7 +96,7 @@ internal class DSReader: Reader<DSStatus> {
         let status = self.buildStatusLocked(probe: self.readProbeState(), preheat: self.readPreheatText(), engine: self.readEngineVersion())
         self.lock.unlock()
 
-        self.callback(status)
+        self.deliver(status)
     }
 
     private func sampleProcesses() -> [pid_t: UInt64] {
@@ -141,33 +141,42 @@ internal class DSReader: Reader<DSStatus> {
         return result
     }
 
+    // 避免基类 callback() 把包含 30 条历史事件的 JSON 每 3 秒写入 LevelDB 并广播 SystemStats IPC
+    private func deliver(_ status: DSStatus) {
+        self.value = status
+        self.callbackHandler(status)
+    }
+
     // 必须在 lock 保护内调用
     private func evaluateLoads(current: [pid_t: UInt64], prev: [pid_t: UInt64], wallDelta: Double, now: Date) {
         let selfPID = ProcessInfo.processInfo.processIdentifier
         var byName: [String: Double] = [:]
+        var bestPidByName: [String: pid_t] = [:]
+        var bestSingleCPUByName: [String: Double] = [:]
         var wsCPU: Double = 0
 
-        // 预取一次 pid->name 缓存减少重复 syscall
-        var pidNames: [pid_t: String] = [:]
         for (pid, cpuNS) in current {
             guard pid != selfPID else { continue }
             guard let prevNS = prev[pid] else { continue }
             var nameBuf = [CChar](repeating: 0, count: 64)
             proc_name(pid, &nameBuf, 64)
             let name = String(cString: nameBuf)
-            pidNames[pid] = name
             let pct = max(0, Double(cpuNS - prevNS) / (wallDelta * 1_000_000_000.0) * 100.0)
             if name == "WindowServer" {
                 wsCPU += pct
             }
             byName[name, default: 0] += pct
+            if pct >= (bestSingleCPUByName[name] ?? -1) {
+                bestSingleCPUByName[name] = pct
+                bestPidByName[name] = pid
+            }
         }
 
         self.windowServerCPU = wsCPU
 
         let sorted = byName
             .filter { $0.key != "WindowServer" && $0.key != "kernel_task" }
-            .map { ProcessLoad(name: $0.key, cpu: $0.value) }
+            .map { ProcessLoad(name: $0.key, cpu: $0.value, pid: bestPidByName[$0.key].map { Int($0) }) }
             .sorted { $0.cpu > $1.cpu }
         self.topNow = Array(sorted.prefix(5))
 
@@ -249,6 +258,7 @@ internal class DSReader: Reader<DSStatus> {
     private func buildStatusLocked(probe: ProbeState, preheat: String, engine: String) -> DSStatus {
         var s = DSStatus()
         s.probe = probe
+        s.preheatRaw = self.readPreheatRaw()
         s.preheatText = preheat
         s.engineVersion = engine
         s.stutterEvents = self.events
@@ -296,15 +306,19 @@ internal class DSReader: Reader<DSStatus> {
         return p
     }
 
+    private func readPreheatRaw() -> String {
+        (try? String(contentsOfFile: "/var/run/directstatus-preheat.state", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
     private func readPreheatText() -> String {
-        guard let text = try? String(contentsOfFile: "/var/run/directstatus-preheat.state", encoding: .utf8) else {
-            return "未采样（引擎未运行或未安装）"
-        }
-        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
-        guard parts.count >= 4, let epoch = TimeInterval(String(parts[0])) else { return "格式异常" }
+        let raw = self.readPreheatRaw()
+        guard !raw.isEmpty else { return "n/a" }
+        let parts = raw.split(separator: " ")
+        guard parts.count >= 4, let epoch = TimeInterval(String(parts[0])) else { return "n/a" }
         let age = Int(Date().timeIntervalSince1970 - epoch)
-        let ageText = age < 60 ? "\(age) 秒前" : "\(age / 60) 分钟前"
-        return "\(parts[1])/\(parts[2]) 个域名 · 耗时 \(parts[3]) ms（\(ageText)）"
+        if age > 900 { return "\(parts[1])/\(parts[2]) · 过期" }
+        return "\(parts[1])/\(parts[2]) · \(parts[3])ms"
     }
 
     private func readEngineVersion() -> String {

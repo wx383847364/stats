@@ -13,10 +13,12 @@ import Kit
 public struct ProcessLoad: Codable {
     public var name: String
     public var cpu: Double
+    public var pid: Int?
 
-    public init(name: String, cpu: Double) {
+    public init(name: String, cpu: Double, pid: Int? = nil) {
         self.name = name
         self.cpu = cpu
+        self.pid = pid
     }
 }
 
@@ -55,7 +57,8 @@ public struct DSStatus: Codable {
     public var enabled: Bool = true
 
     public var probe: ProbeState = ProbeState()
-    public var preheatText: String = "未预热"
+    public var preheatRaw: String = ""
+    public var preheatText: String = "n/a"
     public var engineVersion: String = "未安装"
     public var stutterEvents: [StutterEvent] = []
     public var stutterMonitorEnabled: Bool = true
@@ -72,9 +75,10 @@ public class DirectStatus: Module {
     private let popupView: Popup
     private let settingsView: Settings
     private var reader: DSReader?
+    private let chartHistory = LineChartData(capacity: 180)
 
     public init() {
-        self.popupView = Popup(.directstatus)
+        self.popupView = Popup(.directstatus, history: self.chartHistory)
         self.settingsView = Settings(.directstatus)
 
         super.init(
@@ -91,21 +95,20 @@ public class DirectStatus: Module {
         self.settingsView.callback = { [weak self] in
             guard let self, let reader = self.reader else { return }
             reader.readNow()
-            self.popupView.callback(reader.snapshot())
         }
 
-        // 自定义卡顿检测参数同步给 popup 按钮动作
         self.popupView.onRefresh = { [weak self] in
             guard let self, let reader = self.reader else { return }
             reader.readNow()
-            self.popupView.callback(reader.snapshot())
         }
         self.popupView.onMeasureHTTPS = { [weak self] in
             self?.measureHTTPSNow()
         }
         self.popupView.onClearStutter = { [weak self] in
             self?.reader?.clearStutterHistory()
-            self?.popupView.callback(self?.reader?.snapshot() ?? DSStatus())
+            if let snap = self?.reader?.snapshot() {
+                self?.popupView.callback(snap)
+            }
         }
 
         self.setReaders([self.reader])
@@ -113,19 +116,27 @@ public class DirectStatus: Module {
 
     private func callback(_ value: DSStatus?) {
         guard let value else { return }
+
+        // 无论弹窗是否打开，持续累积延迟曲线数据（180 点 × 3s ≈ 9 分钟）
+        let p = value.probe
+        if p.valid && (p.code.hasPrefix("2") || p.code.hasPrefix("3")) && p.ttfbMs >= 0 {
+            self.chartHistory.append(DoubleValue(p.ttfbMs, at: Date()))
+        }
+
         DispatchQueue.main.async {
             self.popupView.callback(value)
 
-            // 菜单栏小组件：平时显示国外延迟，若最近 5 分钟内有卡顿记录则带提示标记
-            let recentStutter = value.stutterEvents.first.map { Date().timeIntervalSince($0.timestamp) < 300 } ?? false
-            var text = value.probe.valid && value.probe.code != "000" && value.probe.ttfbMs >= 0
-                ? self.formatLatencyShort(value.probe.ttfbMs)
-                : "—"
+            // 菜单栏小组件：直接显示国外延迟短文本（与原 DirectStatus 菜单栏口径一致）
+            let okCode = value.probe.code.hasPrefix("2") || value.probe.code.hasPrefix("3")
+            var text: String
             if !value.probe.valid {
-                text = "未采样"
-            } else if value.probe.code == "000" {
-                text = "探针断"
+                text = "—"
+            } else if okCode {
+                text = self.formatLatencyShort(value.probe.ttfbMs)
+            } else {
+                text = "断"
             }
+            let recentStutter = value.stutterEvents.first.map { Date().timeIntervalSince($0.timestamp) < 300 } ?? false
             if recentStutter {
                 text = "⚠ " + text
             }
@@ -157,7 +168,7 @@ public class DirectStatus: Module {
             let ms = Date().timeIntervalSince(start) * 1000.0
             DispatchQueue.main.async {
                 guard let self else { return }
-                let ok = error == nil && response != nil
+                let ok = error == nil && (response as? HTTPURLResponse).map { $0.statusCode < 400 } ?? false
                 self.popupView.setInstantHTTPS(ok ? ms : nil)
                 self.settingsView.setInstantHTTPS(ok ? ms : nil)
             }
