@@ -14,6 +14,7 @@ internal class Settings: NSStackView, Settings_v {
     private let thresholdPopup = NSPopUpButton()
     private let httpsResultField = NSTextField(labelWithString: "")
     private let legacyResultField = NSTextField(labelWithString: "")
+    private let engineStatusField = NSTextField(labelWithString: "")
 
     public init(_ module: ModuleType) {
         self.title = module.stringValue
@@ -82,20 +83,29 @@ internal class Settings: NSStackView, Settings_v {
             component: showLatencySwitch
         ))
 
-        let scriptPath = DSStatusParser.scriptURL()?.path ?? "未找到 status.sh"
+        let scriptPath = DSStatusParser.scriptURL()?.path ?? "未找到内置 status.sh"
+        let isBundledScript = scriptPath.contains("DirectStatus.framework/Resources")
         let refreshScriptBtn = NSButton(title: "立即重读", target: self, action: #selector(self.reloadScriptClicked))
         refreshScriptBtn.bezelStyle = .rounded
         refreshScriptBtn.controlSize = .regular
-        engineSection.addArrangedSubview(PreferencesRow("状态脚本 status.sh", scriptPath, component: refreshScriptBtn))
+        engineSection.addArrangedSubview(PreferencesRow(
+            "状态脚本 status.sh",
+            isBundledScript ? "Stats 内置版本（随 App 自动更新，已脱离旧 DirectStatus 目录）" : scriptPath,
+            component: refreshScriptBtn
+        ))
 
-        let legacyBtn = NSButton(title: "退出旧版并打开登录项", target: self, action: #selector(self.retireLegacyClicked))
-        legacyBtn.bezelStyle = .rounded
-        legacyBtn.controlSize = .regular
-        self.legacyResultField.stringValue = "退出 ~/Applications/DirectStatus.app 后，在系统设置的登录项里把 DirectStatus 开关关掉即可彻底停用旧版自启"
+        self.legacyResultField.stringValue = self.engineStatusText()
         self.legacyResultField.font = .systemFont(ofSize: 11)
         self.legacyResultField.textColor = .secondaryLabelColor
         self.legacyResultField.maximumNumberOfLines = 2
-        engineSection.addArrangedSubview(PreferencesRow("旧版 DirectStatus.app", "避免菜单栏出现两个盾牌", component: legacyBtn))
+        let installEngineBtn = NSButton(title: "安装/更新引擎", target: self, action: #selector(self.installEngineClicked))
+        installEngineBtn.bezelStyle = .rounded
+        installEngineBtn.controlSize = .regular
+        engineSection.addArrangedSubview(PreferencesRow(
+            "后台路由/DNS 引擎",
+            "由 launchd 以 root 常驻（直连路由、DNS 自愈、立即刷新）",
+            component: installEngineBtn
+        ))
         engineSection.addArrangedSubview(self.legacyResultField)
         self.addArrangedSubview(engineSection)
     }
@@ -153,17 +163,34 @@ internal class Settings: NSStackView, Settings_v {
         self.callback()
     }
 
-    @objc private func retireLegacyClicked() {
-        let running = NSWorkspace.shared.runningApplications.filter {
-            $0.bundleURL?.lastPathComponent == "DirectStatus.app"
+    private func engineStatusText() -> String {
+        let bundled = DSResources.bundledEngineVersion()
+        let installed = DSResources.installedEngineVersion()
+        if installed == "未安装" {
+            return "内置引擎 \(bundled) · 系统尚未安装引擎（点击右侧按钮安装）"
+        } else if installed == bundled {
+            return "内置引擎 \(bundled) · 系统已是最新并运行中"
+        } else {
+            return "内置引擎 \(bundled) · 系统当前 \(installed)（点击右侧一键同步内置版）"
         }
-        for app in running {
-            app.terminate()
+    }
+
+    @objc private func installEngineClicked(_ sender: NSButton) {
+        sender.isEnabled = false
+        self.legacyResultField.stringValue = "请在弹出的系统窗口输入管理员密码以安装/更新后台引擎…"
+        self.legacyResultField.textColor = .secondaryLabelColor
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak sender] in
+            let res = DSResources.installEngine()
+            DispatchQueue.main.async {
+                sender?.isEnabled = true
+                if let self = self {
+                    let prefix = res.ok ? "" : ""
+                    self.legacyResultField.stringValue = res.ok ? (self.engineStatusText() + "\n" + res.summary) : "\(prefix)\(res.summary)"
+                    self.legacyResultField.textColor = res.ok ? .systemGreen : .systemOrange
+                }
+                self?.callback()
+            }
         }
-        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
-            NSWorkspace.shared.open(url)
-        }
-        self.legacyResultField.stringValue = running.isEmpty ? "旧版 DirectStatus 当前未运行；请在已打开的登录项设置中关闭其开关" : "已退出旧版 DirectStatus，请在登录项设置中关闭其自启开关"
     }
 
     @objc private func openActivityMonitor() {

@@ -852,7 +852,7 @@ public class Popup: PopupWrapper {
     }
 
     @objc private func reportClicked() {
-        let checkCmd = "bash /usr/local/bin/sleep-doctor.sh check"
+        let checkCmd = DSResources.sleepDoctorShellCommand()
         let osa = Process()
         osa.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         osa.arguments = [

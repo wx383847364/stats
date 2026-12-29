@@ -238,6 +238,13 @@
 		4B4B89524562451496267390 /* DirectStatus.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1579D19AA0A46F1BFB8696F /* DirectStatus.framework */; };
 		2BDEE05E10E4477A90E68297 /* DirectStatus.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = E1579D19AA0A46F1BFB8696F /* DirectStatus.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		BBE1499BAE48456F88E97066 /* DirectStatus.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1579D19AA0A46F1BFB8696F /* DirectStatus.framework */; };
+		7B026146E42F4955AC9A92FF /* status.sh in Resources */ = {isa = PBXBuildFile; fileRef = E9E07FE05F9743A093DE5BC8 /* status.sh */; };
+		7F6ED8EB145C4720B869B17E /* sleep-doctor.sh in Resources */ = {isa = PBXBuildFile; fileRef = B3875778DDA24F6FB47C45BB /* sleep-doctor.sh */; };
+		1B2C1109BA2540D681E49838 /* svn-routes.sh in Resources */ = {isa = PBXBuildFile; fileRef = 5837386F7BD84E7EBE940140 /* svn-routes.sh */; };
+		D59BC768FAD74EE298BC0196 /* install-engine.sh in Resources */ = {isa = PBXBuildFile; fileRef = 7119CC13FBEB4AC5818820A3 /* install-engine.sh */; };
+		073286559A9146B1A27C60B7 /* com.bruce.svn-routes.plist in Resources */ = {isa = PBXBuildFile; fileRef = E63038B5F94D4D4BA88C3F5A /* com.bruce.svn-routes.plist */; };
+		CCB3297ABB4C4ACB8C78338A /* com.bruce.sleep-doctor.plist in Resources */ = {isa = PBXBuildFile; fileRef = 36569E812DBE4855910FC3FD /* com.bruce.sleep-doctor.plist */; };
+		85C95DBA597B47589B934DF1 /* china-nets.txt in Resources */ = {isa = PBXBuildFile; fileRef = 798E7402370C4F62AFBAA7A8 /* china-nets.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -832,6 +839,13 @@
 		566E6CDF71D34FE5B0195849 /* settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = settings.swift; sourceTree = "<group>"; };
 		B824D2F3203C48AAA3A63DB0 /* popup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = popup.swift; sourceTree = "<group>"; };
 		9BB8DF9F7940426D99B4DFBD /* reader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = reader.swift; sourceTree = "<group>"; };
+		E9E07FE05F9743A093DE5BC8 /* status.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = status.sh; sourceTree = "<group>"; };
+		B3875778DDA24F6FB47C45BB /* sleep-doctor.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = sleep-doctor.sh; sourceTree = "<group>"; };
+		5837386F7BD84E7EBE940140 /* svn-routes.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = svn-routes.sh; sourceTree = "<group>"; };
+		7119CC13FBEB4AC5818820A3 /* install-engine.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = install-engine.sh; sourceTree = "<group>"; };
+		E63038B5F94D4D4BA88C3F5A /* com.bruce.svn-routes.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = com.bruce.svn-routes.plist; sourceTree = "<group>"; };
+		36569E812DBE4855910FC3FD /* com.bruce.sleep-doctor.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = com.bruce.sleep-doctor.plist; sourceTree = "<group>"; };
+		798E7402370C4F62AFBAA7A8 /* china-nets.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = china-nets.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1462,6 +1476,7 @@
 		707A0BFD737644D5AF4BD97C /* DirectStatus */ = {
 			isa = PBXGroup;
 			children = (
+								9F2D55C132B441AD90F6E4F8 /* Engine */,
 				37FF8131705F48C083FDCAE3 /* network_preview.swift */,
 				E2795B1B5D43475AA73E2257 /* status.swift */,
 				00A862C8E60D4453A1285D86 /* main.swift */,
@@ -1471,6 +1486,20 @@
 				EB0B4001EE4A493490DD48D4 /* config.plist */,
 			);
 			path = DirectStatus;
+			sourceTree = "<group>";
+		};
+		9F2D55C132B441AD90F6E4F8 /* Engine */ = {
+			isa = PBXGroup;
+			children = (
+				E9E07FE05F9743A093DE5BC8 /* status.sh */,
+				B3875778DDA24F6FB47C45BB /* sleep-doctor.sh */,
+				5837386F7BD84E7EBE940140 /* svn-routes.sh */,
+				7119CC13FBEB4AC5818820A3 /* install-engine.sh */,
+				E63038B5F94D4D4BA88C3F5A /* com.bruce.svn-routes.plist */,
+				36569E812DBE4855910FC3FD /* com.bruce.sleep-doctor.plist */,
+				798E7402370C4F62AFBAA7A8 /* china-nets.txt */,
+			);
+			path = Engine;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -2232,7 +2261,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				2F3345F04C36458DAEC03939 /* config.plist in Resources */,
+								7B026146E42F4955AC9A92FF /* status.sh in Resources */,
+				7F6ED8EB145C4720B869B17E /* sleep-doctor.sh in Resources */,
+				1B2C1109BA2540D681E49838 /* svn-routes.sh in Resources */,
+				D59BC768FAD74EE298BC0196 /* install-engine.sh in Resources */,
+				073286559A9146B1A27C60B7 /* com.bruce.svn-routes.plist in Resources */,
+				CCB3297ABB4C4ACB8C78338A /* com.bruce.sleep-doctor.plist in Resources */,
+				85C95DBA597B47589B934DF1 /* china-nets.txt in Resources */,
+2F3345F04C36458DAEC03939 /* config.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -85,6 +85,90 @@ public struct DSMenuSnapshot: Codable {
     }
 }
 
+// MARK: - App 内置脚本资源定位（status.sh 与 sleep-doctor.sh 直接随 Stats 运行，不再依赖旧目录）
+
+public enum DSResources {
+    private final class Token {}
+
+    public static func url(_ name: String) -> URL? {
+        let fm = FileManager.default
+        if let res = Bundle(for: Token.self).resourceURL {
+            let u = res.appendingPathComponent(name)
+            if fm.fileExists(atPath: u.path) { return u }
+        }
+        // 仅兜底开发/未打包场景，不再回退 ~/Library/Application Support/DirectStatus
+        switch name {
+        case "status.sh":
+            let p = "/Users/bruce/work/Tool/DirectStatus/status.sh"
+            if fm.fileExists(atPath: p) { return URL(fileURLWithPath: p) }
+        case "sleep-doctor.sh", "svn-routes.sh":
+            let p = "/usr/local/bin/" + name
+            if fm.fileExists(atPath: p) { return URL(fileURLWithPath: p) }
+        default:
+            break
+        }
+        return nil
+    }
+
+    public static func sleepDoctorShellCommand() -> String {
+        let p = url("sleep-doctor.sh")?.path ?? "/usr/local/bin/sleep-doctor.sh"
+        let q = p.replacingOccurrences(of: "'", with: "'\\''")
+        return "bash '\(q)' check"
+    }
+
+    public static func versionOfScript(at url: URL?) -> String {
+        guard let url = url, let fh = try? FileHandle(forReadingFrom: url) else { return "未安装" }
+        defer { try? fh.close() }
+        guard let head = String(data: fh.readData(ofLength: 1024), encoding: .utf8) else { return "未知" }
+        for line in head.components(separatedBy: "\n").prefix(5) {
+            if let r = line.range(of: "v[0-9]+\\.[0-9]+(\\.[0-9]+)?", options: .regularExpression) {
+                return String(line[r])
+            }
+        }
+        return "未知"
+    }
+
+    public static func bundledEngineVersion() -> String {
+        versionOfScript(at: self.url("svn-routes.sh"))
+    }
+
+    public static func installedEngineVersion() -> String {
+        versionOfScript(at: URL(fileURLWithPath: "/usr/local/bin/svn-routes.sh"))
+    }
+
+    public static func installEngine() -> (ok: Bool, summary: String) {
+        guard let src = url("install-engine.sh") else {
+            return (false, "未找到内置安装脚本 install-engine.sh")
+        }
+        let q = src.path.replacingOccurrences(of: "'", with: "'\\''")
+        let shellCmd = "/bin/bash '\(q)'"
+        let escaped = shellCmd
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", "do shell script \"\(escaped)\" with administrator privileges"]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        do {
+            try proc.run()
+        } catch {
+            return (false, "无法启动授权安装: \(error.localizedDescription)")
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        let out = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if proc.terminationStatus == 0 {
+            let ver = self.installedEngineVersion()
+            return (true, "后台引擎已更新至 \(ver) 并重启守护完成")
+        } else {
+            let short = out.components(separatedBy: "\n").suffix(3).joined(separator: " ")
+            return (false, short.isEmpty ? "已取消或管理员授权失败" : "安装未完成：\(short)")
+        }
+    }
+}
+
 // MARK: - 协议解析与排版辅助
 
 public enum DSStatusParser {
@@ -98,15 +182,7 @@ public enum DSStatusParser {
     }
 
     public static func scriptURL() -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = [
-            "\(home)/Library/Application Support/DirectStatus/status.sh",
-            "/Users/bruce/work/Tool/DirectStatus/status.sh"
-        ]
-        for path in candidates where FileManager.default.fileExists(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        return nil
+        DSResources.url("status.sh")
     }
 
     public static func parse(_ output: String, scriptPath: String) -> DSMenuSnapshot {

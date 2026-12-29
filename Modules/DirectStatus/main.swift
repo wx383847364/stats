@@ -213,7 +213,7 @@ public class DirectStatus: Module {
     }
 
     public static func openFullCheckReport() {
-        let checkCmd = "bash /usr/local/bin/sleep-doctor.sh check"
+        let checkCmd = DSResources.sleepDoctorShellCommand()
         let osa = Process()
         osa.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         osa.arguments = [
